@@ -1,4 +1,5 @@
 """Usage: python pdna_mfi.py pdna_input.xlsx"""
+from itertools import permutations
 import sys
 from pathlib import Path
 
@@ -48,6 +49,53 @@ def contrast(a, b, paired):
         result.update(CI95_low=2**(diff-half), CI95_high=2**(diff+half),
                       p=2*stats.t.sf(abs(diff/se), df))
     return result
+
+
+def rank_test(x, y):
+    """Two-sided Spearman permutation test at the construct level."""
+    if len(x) < 3 or np.ptp(x) < 1e-12 or np.ptp(y) < 1e-12:
+        return np.nan, np.nan, "insufficient pairs or constant ranks"
+    rx, ry = (stats.rankdata(v) for v in (x, y))
+    rx -= rx.mean()
+    ry -= ry.mean()
+    observed = rx @ ry
+    rho = observed / (np.linalg.norm(rx) * np.linalg.norm(ry))
+    if len(x) <= 8:
+        scores = np.array(list(permutations(ry))) @ rx
+        p = np.mean(np.abs(scores) >= abs(observed) - 1e-10)
+        return rho, p, "exact permutation"
+    rng = np.random.default_rng(2026)
+    hits = sum(abs(rx @ rng.permutation(ry)) >= abs(observed) - 1e-10
+               for _ in range(9999))
+    return rho, (1 + hits) / 10000, "Monte Carlo permutation"
+
+
+def paired_qubit(log):
+    details, results = [], []
+    for predictor in ["Qubit_ng", "Qubit_ng_uL"]:
+        for day in ["overall", *DAYS]:
+            # Use the same pools for this predictor and outcome.
+            cols = [predictor, day]
+            subset = log.dropna(subset=cols).copy()
+            subset[predictor] = np.log2(subset[predictor])
+            by_prep = subset.groupby(["construct", "method", "prep_id"])[cols].mean()
+            means = by_prep.groupby(["construct", "method"]).mean()
+            wide = means.unstack("method")
+            index = pd.MultiIndex.from_product([cols, ["MIDI", "mini"]])
+            wide = wide.reindex(columns=index).dropna()
+            x = wide[predictor]["MIDI"] - wide[predictor]["mini"]
+            y = wide[day]["MIDI"] - wide[day]["mini"]
+            for cid in wide.index:
+                details.append(dict(construct=cid, day=day, predictor=predictor,
+                                    Qubit_MIDI_over_mini=2**x[cid], MFI_MIDI_over_mini=2**y[cid]))
+            rho, p, test = rank_test(x.to_numpy(), y.to_numpy())
+            results.append(dict(day=day, predictor=predictor, n_pairs=len(x),
+                                rho=rho, p=p, test=test))
+    summary = pd.DataFrame(results)
+    days = summary.day != "overall"
+    summary.loc[days, "p_Holm_days"] = summary[days].groupby("predictor").p.transform(holm)
+    return summary, pd.DataFrame(details, columns=["construct", "day", "predictor",
+                                                   "Qubit_MIDI_over_mini", "MFI_MIDI_over_mini"])
 
 
 def analyze(path):
@@ -111,6 +159,10 @@ def analyze(path):
                     corr.append(dict(group=scope,day=day,predictor=x,n=len(subset),rho=rho))
     out = Path(path).with_name(Path(path).stem+"_results.xlsx")
     with pd.ExcelWriter(out) as w:
+        if paired:
+            summary, pairs = paired_qubit(log)
+            summary.to_excel(w, sheet_name="Paired_Qubit", index=False)
+            pairs.to_excel(w, sheet_name="Paired_ratios", index=False)
         for name, table in [("Method",methods),("Day_vs_D4",time),("Spearman",pd.DataFrame(corr)),
                             ("Per_pool",data),("Construct_log2MFI",unit.reset_index())]:
             table.to_excel(w,sheet_name=name,index=False)
