@@ -16,7 +16,15 @@ def test(path):
             (root/'Plasmid'/f'{i}. P v{i}.dna').write_bytes(data)
         for i in range(5,0,-1):
             (root/'UTR'/f'{i}.U{i}.fa').write_text('>test\n'+'ACGT'*i)
-        for case,p in enumerate((60,995,60,995)):
+        for case,p in enumerate((60,995,60,995,60,995)):
+            if case==4:
+                # Synthetic alignment packets, including a nested trace.
+                aligned=pack([(t,d) for t,d in blocks if t!=17]+[
+                    (16,(1).to_bytes(4,'big')+pack([(18,b'test')])),
+                    (17,b'<AlignableSequences trimStringency="Medium"><Sequence ID="1"/></AlignableSequences>'),
+                    (18,b'test')])
+                for source in (root/'Plasmid').glob('*.dna'):
+                    source.write_bytes(aligned)
             if case==2:
                 for fa in (root/'UTR').glob('*.fa'):
                     bases=fa.read_bytes().splitlines()[1]
@@ -29,11 +37,19 @@ def test(path):
             expected_ids=[f'{5*(i-1)+j}. P v{i}_U{j}' for i in range(1,10) for j in range(1,6)]
             assert sorted(f.stem for f in files)==sorted(expected_ids)
             with (out/'summary.csv').open(encoding='utf-8-sig') as f:
-                assert [row['ID'] for row in csv.DictReader(f)]==expected_ids
+                rows=list(csv.DictReader(f))
+                assert [row['ID'] for row in rows]==expected_ids
+                assert all(('original alignments/traces omitted' in row['Review'])==(case>=4) for row in rows)
+            if case>=4:
+                assert all(src.read_bytes()==aligned for src in (root/'Plasmid').glob('*.dna'))
             assert [r.id for r in SeqIO.parse(out/'all_45.fasta','fasta')]==[k.replace(' ','_') for k in expected_ids]
             for file in files:
                 u='ACGT'*int(file.stem[-1])
                 expected=s[:p]+u+s[p+16:] if p==60 else u+s[11:p]
+                if case>=4:
+                    output,_=unpack(file.read_bytes())
+                    assert not any(t in (16,18) for t,d in output)
+                    assert [d for t,d in output if t==17]==[b'<AlignableSequences trimStringency="Medium" />']
                 record=SeqIO.read(file,'snapgene')
                 assert str(record.seq)==expected
                 assert record.annotations['topology']=='circular'
@@ -47,7 +63,7 @@ def test(path):
             assert '원형 UTR' in str(exc)
         else:
             raise AssertionError('Circular UTR accepted')
-    print('180 files passed', [x.type for x in original.features])
+    print('270 files passed', [x.type for x in original.features])
 
 if __name__=='__main__':
     test(Path(sys.argv[1]))
