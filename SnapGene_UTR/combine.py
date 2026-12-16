@@ -15,11 +15,27 @@ def read(path, raw=False):
         raise ValueError(f'{path.name} — DNA 서열 하나를 입력하세요. 빈 서열, 복수 레코드, 잘못된 문자 등을 확인하세요.')
     return s
 
-def group(root,name,n):
-    files=sorted(p for p in (root/name).iterdir() if p.is_file() and p.suffix.lower() in EXT)
-    if len(files)!=n:
-        raise ValueError(f'{name} 폴더에 FASTA 파일 {n}개가 필요합니다. 현재 {len(files)}개')
-    return [(p.name,read(p)) for p in files]
+def numbered_files(root,folder,extensions,count):
+    paths=sorted(p for p in (root/folder).iterdir()
+                 if p.is_file() and p.suffix.lower() in extensions)
+    if len(paths)!=count:
+        raise ValueError(f'{folder} 폴더에 파일 {count}개가 필요합니다. 현재 {len(paths)}개')
+    numbered={}
+    for path in paths:
+        match=re.fullmatch(r'\s*([0-9]+)\.\s*(.*)',path.stem)
+        if not match:
+            continue
+        index=int(match[1])
+        name=match[2].strip()
+        if not name or not 1<=index<=count or index in numbered:
+            raise ValueError(f'{folder}: {path.name} — 이름과 번호를 확인하세요. 1~{count}번을 한 번씩 사용하세요.')
+        numbered[index]=(path,name)
+    if not numbered:
+        return [(i,p,p.stem) for i,p in enumerate(paths,1)]
+    if len(numbered)!=count:
+        missing=sorted(set(range(1,count+1))-numbered.keys())
+        raise ValueError(f'{folder}: 번호 누락 {missing}. "1. 이름" 형식을 사용하세요.')
+    return [(i,*numbered[i]) for i in sorted(numbered)]
 
 def locate(seq,marker):
     s,m=seq.upper(),marker.upper()
@@ -162,11 +178,8 @@ def run(root=ROOT):
     if not marker.stat().st_size:
         raise ValueError('Plasmid에 .dna 9개, UTR에 FASTA 5개를 넣고 UTR_placeholder.txt에 기존 DNA 서열을 저장한 후 다시 실행하세요.')
     m=read(marker,True)
-    paths=sorted(p for p in (root/'Plasmid').iterdir() if p.suffix.lower()=='.dna' and p.is_file())
-    if len(paths)!=9:
-        raise ValueError(f'Plasmid 폴더에 .dna 9개가 필요합니다. 현재 {len(paths)}개')
-    utrs=group(root,'UTR',5)
-    seen=set()
+    paths=numbered_files(root,'Plasmid',{'.dna'},9)
+    utrs=[(i,path.name,label,read(path)) for i,path,label in numbered_files(root,'UTR',EXT,5)]
     errors=[]
     with tempfile.TemporaryDirectory(dir=root) as temp:
         work=Path(temp)/'output'
@@ -174,16 +187,14 @@ def run(root=ROOT):
         with (work/'all_45.fasta').open('w',encoding='utf-8') as multi, (work/'summary.csv').open('w',encoding='utf-8-sig',newline='') as f:
             table=csv.writer(f)
             table.writerow(['ID','Plasmid','UTR','Original_bp','Placeholder_bp','Original_start_1based','New_start_1based','UTR_bp','Final_bp','Review'])
-            for path in paths:
+            for pi,path,promoter in paths:
                 try:
                     blocks,s=unpack(path.read_bytes())
                     pos=locate(s,m)
-                    for name,u in utrs:
-                        label=Path(name).stem
-                        key=re.sub(r'\s+','_',path.stem+'_'+label)
-                        if key.casefold() in seen:
-                            raise ValueError('조합명 중복 '+key)
-                        seen.add(key.casefold())
+                    for ui,name,label,u in utrs:
+                        number=(pi-1)*len(utrs)+ui
+                        key=f'{number}. {promoter}_{label}'
+                        fasta_id=re.sub(r'\s+','_',key)
                         data,new,notes=transform(blocks,s,pos,len(m),u,label)
                         file=work/'individual'/(key+'.dna')
                         file.write_bytes(data)
@@ -192,7 +203,7 @@ def run(root=ROOT):
                             raise ValueError('저장 후 검증 실패')
                         for t,d in check:
                             if t in (5,6,10): ET.fromstring(d)
-                        multi.write('>'+key+'\n'+new+'\n')
+                        multi.write('>'+fasta_id+'\n'+new+'\n')
                         start=pos+1 if pos+len(m)<=len(s) else 1
                         table.writerow(map(cell,[key,path.name,name,len(s),len(m),pos+1,start,len(u),len(seq),notes]))
                 except (ValueError,ET.ParseError) as exc:
