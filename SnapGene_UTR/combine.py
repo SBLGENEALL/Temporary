@@ -5,12 +5,40 @@ ROOT = Path(__file__).resolve().parent
 EXT = {'.fa','.fas','.fasta','.fna'}
 
 def read(path, raw=False):
-    lines=path.read_text(encoding='utf-8-sig').strip().splitlines()
+    data=path.read_bytes()
+    if data[5:13]==b'SnapGene':
+        raise ValueError(f'{path.name} — SnapGene 바이너리입니다. 확장자만 바꾸지 말고 FASTA로 내보내세요.')
+    if data.startswith((b'PK\x03\x04',b'\xd0\xcf\x11\xe0',b'\x1f\x8b')):
+        raise ValueError(f'{path.name} — 압축 파일 또는 문서입니다. 일반 텍스트로 저장하세요.')
+    if data.startswith((b'\xff\xfe',b'\xfe\xff')):
+        try:
+            data=data.decode('utf-16').encode('utf-8')
+        except UnicodeError as exc:
+            raise ValueError(f'{path.name} — UTF-16 파일이 손상되었습니다. UTF-8로 다시 저장하세요.') from exc
+    if b'\x00' in data:
+        raise ValueError(f'{path.name} — 바이너리 또는 인코딩을 확인할 수 없는 파일입니다. UTF-8 텍스트로 저장하세요.')
+    if data.startswith(b'\xef\xbb\xbf'):
+        data=data[3:]
+    # IDs come from filenames. Never decode unused header bytes as sequence.
+    data=data.strip()
+    if data.startswith(b'>'):
+        parts=data.splitlines(keepends=True)
+        data=b'>ID\n'+b''.join(parts[1:])
+    for codec in ('utf-8','cp949','cp1252'):
+        try:
+            lines=data.decode(codec).strip().splitlines()
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ValueError(f'{path.name} — 인코딩 오류입니다. UTF-8 텍스트로 다시 저장하세요.')
     if lines and lines[0].startswith('>'):
         lines=lines[1:]
     elif not raw:
         raise ValueError(f'{path.name} — FASTA 헤더(>)가 없습니다.')
     s=''.join(''.join(lines).split())
+    if not s.isascii():
+        raise ValueError(f'{path.name} — 서열 본문에 DNA 이외의 문자가 있습니다. 원본을 확인하세요.')
     if not re.fullmatch('[ACGTRYSWKMBDHVN]+', s.upper(), re.ASCII) or not s.isascii():
         raise ValueError(f'{path.name} — DNA 서열 하나를 입력하세요. 빈 서열, 복수 레코드, 잘못된 문자 등을 확인하세요.')
     return s
