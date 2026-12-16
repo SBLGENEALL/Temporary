@@ -7,7 +7,7 @@ EXT = {'.fa','.fas','.fasta','.fna'}
 def read(path, raw=False):
     data=path.read_bytes()
     if data[5:13]==b'SnapGene':
-        raise ValueError(f'{path.name} — SnapGene 바이너리입니다. 확장자만 바꾸지 말고 FASTA로 내보내세요.')
+        raise ValueError(f'{path.name} — SnapGene 바이너리입니다. UTR 파일은 .dna 확장자 그대로 사용하고 placeholder는 텍스트로 입력하세요.')
     if data.startswith((b'PK\x03\x04',b'\xd0\xcf\x11\xe0',b'\x1f\x8b')):
         raise ValueError(f'{path.name} — 압축 파일 또는 문서입니다. 일반 텍스트로 저장하세요.')
     if data.startswith((b'\xff\xfe',b'\xfe\xff')):
@@ -92,7 +92,7 @@ import struct
 import uuid
 import xml.etree.ElementTree as ET
 
-def unpack(data):
+def unpack(data, *, circular=True):
     blocks=[]
     i=0
     while i<len(data):
@@ -107,9 +107,24 @@ def unpack(data):
     if not blocks or blocks[0][0]!=9 or not blocks[0][1].startswith(b'SnapGene'):
         raise ValueError('SnapGene 파일 형식을 확인하세요.')
     dna=[b for t,b in blocks if t==0]
-    if len(dna)!=1 or len(dna[0])<2 or not dna[0][0]&1:
+    if len(dna)!=1 or len(dna[0])<2:
+        raise ValueError('DNA 서열 레코드 하나가 필요합니다.')
+    if not circular and dna[0][0]&1:
+        raise ValueError('원형 UTR 파일입니다. UTR 구간만 담은 선형 .dna 또는 FASTA를 사용하세요.')
+    if circular and not dna[0][0]&1:
         raise ValueError('지원되는 원형 DNA 레코드가 하나 필요합니다.')
     return blocks,dna[0][1:].decode('ascii')
+
+def read_utr(path):
+    if path.suffix.lower()!='.dna':
+        return read(path)
+    try:
+        _,seq=unpack(path.read_bytes(),circular=False)
+        if not re.fullmatch('[ACGTRYSWKMBDHVN]+',seq,re.I|re.ASCII):
+            raise ValueError('UTR DNA 서열에 지원하지 않는 문자가 있습니다.')
+        return seq
+    except ValueError as exc:
+        raise ValueError(f'{path.name} — {exc}') from exc
 
 def pack(blocks):
     return b''.join(struct.pack('>BI',t,len(b))+b for t,b in blocks)
@@ -204,10 +219,10 @@ def run(root=ROOT):
     marker=root/'UTR_placeholder.txt'
     marker.touch(exist_ok=True)
     if not marker.stat().st_size:
-        raise ValueError('Plasmid에 .dna 9개, UTR에 FASTA 5개를 넣고 UTR_placeholder.txt에 기존 DNA 서열을 저장한 후 다시 실행하세요.')
+        raise ValueError('Plasmid에 .dna 9개, UTR에 선형 .dna 또는 FASTA 5개를 넣고 UTR_placeholder.txt에 기존 DNA 서열을 저장한 후 다시 실행하세요.')
     m=read(marker,True)
     paths=numbered_files(root,'Plasmid',{'.dna'},9)
-    utrs=[(i,path.name,label,read(path)) for i,path,label in numbered_files(root,'UTR',EXT,5)]
+    utrs=[(i,path.name,label,read_utr(path)) for i,path,label in numbered_files(root,'UTR',EXT|{'.dna'},5)]
     errors=[]
     with tempfile.TemporaryDirectory(dir=root) as temp:
         work=Path(temp)/'output'
