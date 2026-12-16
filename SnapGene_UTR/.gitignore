@@ -1,0 +1,9 @@
+Plasmid/
+UTR/
+UTR_placeholder.txt
+Results_*/
+*.dna
+*.fa*
+*.fna
+__pycache__/
+tmp*/
