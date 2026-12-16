@@ -162,14 +162,23 @@ def transform(blocks,s,p,m,u,label):
             if t in (7,11) and 'history omitted' not in report:
                 report.append('history omitted')
             continue
-        if t in (1,16,18,19,20,21):
+        # Alignments refer to the original template, not the edited molecule.
+        if t in (16,18):
+            report.append('original alignments/traces omitted')
+            continue
+        if t in (1,19,20,21):
             raise ValueError(f'지원하지 않는 부가 데이터 패킷 {t}. 원본을 유지합니다.')
         if t==0:
             d=d[:1]+new.encode('ascii')
         elif t in (5,6,10,17):
             xml=ET.fromstring(d)
-            if t==17 and len(xml):
-                raise ValueError('alignment가 포함된 파일은 지원하지 않습니다.')
+            if t==17:
+                if xml.tag!='AlignableSequences':
+                    raise ValueError('인식할 수 없는 정렬 메타데이터 (패킷 17)')
+                if len(xml):
+                    report.append('original alignments/traces omitted')
+                    # Keep the empty settings container without dangling IDs.
+                    xml[:]=[]
             if t==6:
                 for node in xml.findall('UUID'):
                     node.text=str(uuid.uuid4())
