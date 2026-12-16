@@ -4,12 +4,16 @@ Windows에서 Python 3.9 이상을 사용합니다. 실행용 추가 패키지�
 저장소의 Code → Download ZIP으로 압축을 풀고 이 폴더에서 작업합니다.
 
 1. run.bat을 처음 실행하면 입력용 폴더와 빈 텍스트 파일이 생깁니다.
-2. Plasmid 폴더에 원형 .dna 9개, UTR 폴더에 DNA FASTA 5개를 넣습니다. FASTA 파일은 하나당 한 레코드입니다. 확장자는 .fa, .fasta, .fas, .fna를 지원합니다.
+2. Plasmid 폴더에 원형 .dna 9개, UTR 폴더에 선형 SnapGene .dna 또는 FASTA 총 5개를 넣습니다. FASTA 파일은 하나당 한 레코드입니다. FASTA 확장자는 .fa, .fasta, .fas, .fna를 지원합니다.
 3. UTR_placeholder.txt에 기존 placeholder의 실제 DNA 서열을 붙여 넣고 UTF-8로 저장합니다. 공백과 대소문자는 무시하며 N 등은 문자 그대로 비교합니다.
 4. run.bat을 다시 실행합니다. Mac/Linux는 python3 combine.py로 실행합니다.
 5. Results_날짜_시간 폴더의 individual에 전체 .dna 45개가 생성됩니다. all_45.fasta는 서열 대조용입니다. summary.csv에서 1부터 시작하는 위치와 Review 열을 확인하세요.
 
 원본 파일은 변경하지 않습니다. 공개 저장소이므로 입력과 결과는 로컬에만 두세요.
+
+## UTR 입력
+
+UTR 폴더에는 UTR 서열만 담긴 선형 .dna 파일을 그대로 넣을 수 있습니다. FASTA와 혼용해도 됩니다. 파일의 전체 염기서열을 저장된 방향 그대로 사용하며 특정 feature를 추출하지 않습니다. UTR 파일 자체의 주석과 primer는 가져오지 않습니다. 원형 UTR 파일은 전체 플라스미드가 삽입되지 않도록 중단합니다. 같은 번호의 변환본과 원본을 함께 넣지 마세요.
 
 ## 입력과 결과 파일명
 
@@ -17,9 +21,9 @@ Plasmid는 1~9번, UTR은 1~5번으로 지정합니다. 번호 뒤에 마침표�
 
 | Plasmid | UTR | 결과 |
 |---|---|---|
-| 1. EF1A.dna | 1. Alpha.fasta | 1. EF1A_Alpha.dna |
+| 1. EF1A.dna | 1. Alpha.dna | 1. EF1A_Alpha.dna |
 | 1. EF1A.dna | 5. Beta 2.fasta | 5. EF1A_Beta 2.dna |
-| 2. CMV.dna | 1. Alpha.fasta | 6. CMV_Alpha.dna |
+| 2. CMV.dna | 1. Alpha.dna | 6. CMV_Alpha.dna |
 
 조합 번호는 (Plasmid 번호 − 1) × 5 + UTR 번호입니다. summary.csv는 1~45번 순서로 저장하고 원본 파일명도 별도 열에 기록합니다. 통합 FASTA의 ID는 공백을 밑줄로 바꿉니다.
 
