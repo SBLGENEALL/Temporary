@@ -1,6 +1,6 @@
 """Optional integration test. Supply Biopython Tests/SnapGene/sample-f.dna."""
 from pathlib import Path
-import sys, tempfile, io
+import csv, sys, tempfile, io
 from Bio import SeqIO
 from combine import pack, unpack, run, transform, locate
 
@@ -12,16 +12,20 @@ def test(path):
         root=Path(temp)
         for sub in ('Plasmid','UTR'):
             (root/sub).mkdir()
-        for i in range(9):
-            (root/'Plasmid'/f'P{i}.dna').write_bytes(data)
-        for i in range(1,6):
-            (root/'UTR'/f'U{i}.fa').write_text('>test\n'+'ACGT'*i)
+        for i in range(9,0,-1):
+            (root/'Plasmid'/f'{i}. P v{i}.dna').write_bytes(data)
+        for i in range(5,0,-1):
+            (root/'UTR'/f'{i}.U{i}.fa').write_text('>test\n'+'ACGT'*i)
         for p in (60,995):
             marker=(s+s)[p:p+16]
             (root/'UTR_placeholder.txt').write_text(marker)
             out=run(root)
             files=list((out/'individual').glob('*.dna'))
-            assert len(files)==45
+            expected_ids=[f'{5*(i-1)+j}. P v{i}_U{j}' for i in range(1,10) for j in range(1,6)]
+            assert sorted(f.stem for f in files)==sorted(expected_ids)
+            with (out/'summary.csv').open(encoding='utf-8-sig') as f:
+                assert [row['ID'] for row in csv.DictReader(f)]==expected_ids
+            assert [r.id for r in SeqIO.parse(out/'all_45.fasta','fasta')]==[k.replace(' ','_') for k in expected_ids]
             for file in files:
                 u='ACGT'*int(file.stem[-1])
                 expected=s[:p]+u+s[p+16:] if p==60 else u+s[11:p]
